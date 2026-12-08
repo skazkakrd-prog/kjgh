@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Калькулятор</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    background:#000; color:#fff;
+    font-family:-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+    display:flex; flex-direction:column; align-items:center;
+    height:100dvh; overflow:hidden; user-select:none; -webkit-user-select:none;
+  }
+  #calc { width:100%; max-width:400px; height:100%; display:flex; flex-direction:column; padding:0 12px; }
+  #screenwrap { flex:0 0 auto; min-height:26vh; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-end; padding:16px 8px 8px; }
+  #subdisplay { font-size:17px; color:#f5c542; font-weight:500; min-height:24px; text-align:right; }
+  #display {
+    font-size:clamp(44px, 13vw, 84px); font-weight:200; letter-spacing:-1px;
+    line-height:1.1; text-align:right; word-break:break-all; color:#fff;
+  }
+  #pad { flex:1; display:grid; grid-template-columns:repeat(4,1fr); grid-auto-rows:1fr; gap:11px; padding-bottom:calc(14px + env(safe-area-inset-bottom)); }
+  .key {
+    border:none; border-radius:50%; font-size:clamp(22px,6.5vw,32px); font-weight:400;
+    background:#333; color:#fff; cursor:pointer; touch-action:manipulation;
+  }
+  .key:active { filter:brightness(1.7); }
+  .fn { background:#a5a5a5; color:#000; }
+  .op { background:#ff9f0a; font-size:clamp(26px,7.5vw,38px); }
+  .op.active { background:#fff; color:#ff9f0a; }
+  .zero { grid-column:span 2; border-radius:999px; text-align:left; padding-left:28px; }
+
+  /* ---- тёмный экран блокировки ---- */
+  #lock {
+    display:none; position:fixed; inset:0; background:#000; z-index:50;
+    flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:24px; text-align:center;
+  }
+  #lock.show { display:flex; }
+  #lockHint { color:#8e8e93; font-size:15px; letter-spacing:.3px; }
+  #lockLabel { color:#8e8e93; font-size:13px; letter-spacing:2px; text-transform:uppercase; }
+  #lockNumber { font-size:clamp(34px,9vw,52px); font-weight:300; letter-spacing:2px; color:#fff; word-break:break-all; }
+  #lockErr { display:none; color:#ff453a; font-size:16px; font-weight:600; }
+  #lockHint2 { color:#6b6b70; font-size:13px; max-width:300px; }
+  #doneBtn {
+    width:100%; max-width:340px; padding:18px; font-size:19px; font-weight:600;
+    border:none; border-radius:16px; background:#0a84ff; color:#fff; cursor:pointer;
+    position:fixed; bottom:calc(28px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  }
+  #doneBtn:active { filter:brightness(1.2); }
+
+  /* ---- шпаргалка (двойной тап по %) ---- */
+  #sheet {
+    display:none; position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.94);
+    overflow-y:auto; padding:20px 18px calc(28px + env(safe-area-inset-bottom));
+  }
+  #sheet.show { display:block; }
+  #sheet h2 { font-size:20px; font-weight:600; margin-bottom:4px; }
+  #sheet .note { color:#8e8e93; font-size:12.5px; margin-bottom:16px; }
+  .step { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #222; font-size:15px; }
+  .step b { color:#f5c542; font-weight:500; }
+  .step .val { font-variant-numeric:tabular-nums; text-align:right; }
+  .copy { background:#2c2c2e; color:#0a84ff; border:none; border-radius:8px; padding:5px 10px; font-size:12px; cursor:pointer; }
+  #sheet h3 { font-size:16px; margin:22px 0 10px; color:#8e8e93; font-weight:600; }
+  .setrow { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid #222; font-size:15px; }
+  .setrow input[type=date], .setrow input[type=time], .setrow input[type=number], .setrow select {
+    background:#1c1c1e; color:#fff; border:1px solid #333; border-radius:8px; padding:7px 9px; font-size:15px; max-width:160px;
+  }
+  .setrow input[type=checkbox] { width:22px; height:22px; accent-color:#ff9f0a; }
+  #closeSheet {
+    width:100%; margin-top:22px; padding:16px; font-size:17px; font-weight:600;
+    border:none; border-radius:14px; background:#0a84ff; color:#fff; cursor:pointer;
+  }
+  .toast { position:fixed; bottom:90px; left:50%; transform:translateX(-50%); background:#2c2c2e; color:#fff;
+    padding:9px 18px; border-radius:20px; font-size:14px; z-index:70; opacity:0; transition:opacity .25s; pointer-events:none; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div id="calc">
+  <div id="screenwrap">
+    <div id="subdisplay"></div>
+    <div id="display">0</div>
+  </div>
+  <div id="pad">
+    <button class="key fn" id="acKey">AC</button>
+    <button class="key fn" data-act="sign">±</button>
+    <button class="key fn" id="pctKey">%</button>
+    <button class="key op" data-act="op" data-op="÷">÷</button>
+
+    <button class="key" data-act="digit" data-d="7">7</button>
+    <button class="key" data-act="digit" data-d="8">8</button>
+    <button class="key" data-act="digit" data-d="9">9</button>
+    <button class="key op" data-act="op" data-op="×">×</button>
+
+    <button class="key" data-act="digit" data-d="4">4</button>
+    <button class="key" data-act="digit" data-d="5">5</button>
+    <button class="key" data-act="digit" data-d="6">6</button>
+    <button class="key op" data-act="op" data-op="−">−</button>
+
+    <button class="key" data-act="digit" data-d="1">1</button>
+    <button class="key" data-act="digit" data-d="2">2</button>
+    <button class="key" data-act="digit" data-d="3">3</button>
+    <button class="key op" data-act="op" data-op="+">+</button>
+
+    <button class="key zero" data-act="digit" data-d="0">0</button>
+    <button class="key" data-act="dot">,</button>
+    <button class="key op" data-act="eq">=</button>
+  </div>
+</div>
+
+<!-- тёмный экран -->
+<div id="lock">
+  <div id="lockHint">Телефон экраном вниз</div>
+  <div id="lockLabel">«Случайное» число</div>
+  <div id="lockNumber">—</div>
+  <div id="lockErr">Произведение оказалось больше магического числа. Нажмите «Начать заново».</div>
+  <div id="lockHint2">Запомните число — наберёте его после «Готово», а затем назовёте зрителям.</div>
+  <button id="doneBtn">Готово</button>
+</div>
+
+<!-- шпаргалка -->
+<div id="sheet">
+  <h2>Шпаргалка фокусника</h2>
+  <div class="note">Открывается двойным нажатием кнопки «%». Зрители этого не видят.</div>
+  <div id="steps"></div>
+  <h3>Настройки</h3>
+  <div class="setrow"><span>Время фокуса задать вручную</span><input type="checkbox" id="setManual"></div>
+  <div class="setrow"><span>Дата показа</span><input type="date" id="setDate"></div>
+  <div class="setrow"><span>Время начала</span><input type="time" id="setTime"></div>
+  <div class="setrow"><span>Минут на манипуляции</span><input type="number" id="setOffset" min="0" max="60" step="1" value="2"></div>
+  <div class="setrow"><span>Формат итога</span>
+    <select id="setFmt">
+      <option value="10">10 знаков ГГММДДЧЧММ</option>
+      <option value="12">12 знаков ГГГГММДДЧЧММ</option>
+      <option value="8">8 знаков ГГММДДЧЧ</option>
+    </select>
+  </div>
+  <div class="note" style="margin-top:12px" id="magicPreview"></div>
+  <button id="closeSheet">Закрыть</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var display = document.getElementById("display");
+  var subdisplay = document.getElementById("subdisplay");
+  var lock = document.getElementById("lock");
+  var lockNumber = document.getElementById("lockNumber");
+  var lockErr = document.getElementById("lockErr");
+  var lockHint2 = document.getElementById("lockHint2");
+  var doneBtn = document.getElementById("doneBtn");
+  var stepsBox = document.getElementById("steps");
+  var magicPreview = document.getElementById("magicPreview");
+  var toast = document.getElementById("toast");
+  var sheet = document.getElementById("sheet");
+  var wakeLock = null;
+  var lastPctTap = 0;
+
+  var S = { entry:"0", acc:null, op:null, stage:1, justEval:false };
+  var D = { n1:null, n2:null, sum:null, mult:null, prod:null, secret:null, magic:null };
+  var SET = { manual:false, date:"", time:"", offset:2, fmt:"10" };
+
+  /* ---------- настройки ---------- */
+  function loadSet(){
+    try {
+      var raw = localStorage.getItem("magicCalcSet");
+      if (raw) { var o = JSON.parse(raw); for (var k in SET) if (o[k] !== undefined) SET[k] = o[k]; }
+    } catch(e){}
+  }
+  function saveSet(){
+    try { localStorage.setItem("magicCalcSet", JSON.stringify(SET)); } catch(e){}
+  }
+  function pad2(n){ return (n < 10 ? "0" : "") + n; }
+
+  function computeMagic(){
+    var d;
+    if (SET.manual && SET.date && SET.time) {
+      d = new Date(SET.date + "T" + SET.time);
+    } else {
+      d = new Date(Date.now() + (SET.offset || 0) * 60000);
+    }
+    if (isNaN(d.getTime())) d = new Date();
+    var yy = String(d.getFullYear() % 100);
+    var y4 = String(d.getFullYear());
+    var mm = pad2(d.getMonth() + 1), dd = pad2(d.getDate());
+    var hh = pad2(d.getHours()), mi = pad2(d.getMinutes());
+    if (SET.fmt === "12") return y4 + mm + dd + hh + mi;
+    if (SET.fmt === "8")  return yy + mm + dd + hh;
+    return yy + mm + dd + hh + mi;
+  }
+  function decrypt(m){
+    if (SET.fmt === "12") return m.slice(6,8) + "." + m.slice(4,6) + "." + m.slice(0,4) + ", " + m.slice(8,10) + ":" + m.slice(10,12);
+    if (SET.fmt === "8")  return m.slice(4,6) + "." + m.slice(2,4) + ".20" + m.slice(0,2) + ", " + m.slice(6,8) + ":00";
+    return m.slice(4,6) + "." + m.slice(2,4) + ".20" + m.slice(0,2) + ", " + m.slice(6,8) + ":" + m.slice(8,10);
+  }
+  function fmtDate(d){ return pad2(d.getDate()) + "." + pad2(d.getMonth()+1) + "." + d.getFullYear() + ", " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+
+  function renderSteps(){
+    var rows = [
+      ["Зритель №1", D.n1],
+      ["Зритель №2", D.n2],
+      ["Сумма", D.sum],
+      ["Множитель зрителя", D.mult],
+      ["Произведение", D.prod],
+      ["«Случайное» число", D.secret],
+      ["Итог (магическое)", D.magic]
+    ];
+    var html = "";
+    for (var i = 0; i < rows.length; i++) {
+      var label = rows[i][0], val = rows[i][1];
+      html += '<div class="step"><span>' + label + '</span>';
+      if (val !== null && val !== undefined) {
+        html += '<span class="val"><b>' + val + '</b> <button class="copy" data-copy="' + val + '">копировать</button></span>';
+      } else html += '<span class="val" style="color:#555">—</span>';
+      html += "</div>";
+    }
+    stepsBox.innerHTML = html;
+    var d;
+    if (SET.manual && SET.date && SET.time) d = new Date(SET.date + "T" + SET.time);
+    else d = new Date(Date.now() + (SET.offset || 0) * 60000);
+    magicPreview.textContent = "Планируемый итог: " + (isNaN(d.getTime()) ? "—" : fmtDate(d) + " → число " + computeMagic());
+  }
+
+  function showSheet(v){
+    sheet.classList.toggle("show", v);
+    if (v) { renderSteps(); syncSetInputs(); }
+  }
+  function syncSetInputs(){
+    document.getElementById("setManual").checked = SET.manual;
+    document.getElementById("setDate").value = SET.date;
+    document.getElementById("setTime").value = SET.time;
+    document.getElementById("setOffset").value = SET.offset;
+    document.getElementById("setFmt").value = SET.fmt;
+  }
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add("show");
+    setTimeout(function(){ toast.classList.remove("show"); }, 1500);
+  }
+
+  /* ---------- дисплей ---------- */
+  function show(){
+    var v = S.entry;
+    if (v === "Error") v = "Ошибка";
+    var parts = v.split(",");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    display.textContent = parts.join(",");
+  }
+
+  /* ---------- блокировка экрана ---------- */
+  function lockScreen(secret){
+    D.secret = secret;
+    lockNumber.textContent = secret.toLocaleString("ru-RU");
+    lockErr.style.display = "none";
+    lockHint2.style.display = "block";
+    lock.classList.add("show");
+    renderSteps();
+    if (navigator.wakeLock) {
+      navigator.wakeLock.request("screen").then(function(wl){ wakeLock = wl; }).catch(function(){});
+    }
+  }
+  function unlock(final){
+    lock.classList.remove("show");
+    if (wakeLock) { wakeLock.release().catch(function(){}); wakeLock = null; }
+    if (final !== false) {
+      S.entry = String(D.secret);
+      S.justEval = false;
+      show();
+    }
+  }
+  doneBtn.addEventListener("click", function(){ unlock(true); });
+  document.addEventListener("visibilitychange", function(){
+    if (document.visibilityState === "visible" && lock.classList.contains("show") && navigator.wakeLock) {
+      navigator.wakeLock.request("screen").then(function(wl){ wakeLock = wl; }).catch(function(){});
+    }
+  });
+
+  /* ---------- клавиши ---------- */
+  function pressOp(o){
+    if (o === "+") {
+      /* финальный шаг: после произведения нажали «+» — блокируем экран */
+      if (S.stage === 4 && S.justEval && D.prod !== null) {
+        D.magic = computeMagic();
+        var secret = Number(D.magic) - D.prod;
+        if (!isFinite(secret) || secret < 0) {
+          lock.classList.add("show");
+          lockNumber.textContent = "—";
+          lockErr.style.display = "block";
+          lockHint2.style.display = "none";
+          doneBtn.textContent = "Начать заново";
+          D.secret = null; renderSteps();
+          return;
+        }
+        doneBtn.textContent = "Готово";
+        S.acc = D.prod;
+        S.op = "+";
+        S.stage = 5;
+        lockScreen(secret);
+        return;
+      }
+      S.acc = parseFloat(S.entry) || 0;
+      S.op = "+";
+      S.stage = Math.max(S.stage, 2);
+      if (S.stage === 2) D.n1 = parseFloat(S.entry) || 0;
+      S.entry = "0";
+      S.justEval = false;
+      highlightOp("+");
+      show();
+      return;
+    }
+    S.acc = parseFloat(S.entry) || 0;
+    S.op = o;
+    if (o === "×") {
+      S.stage = Math.max(S.stage, 3);
+      if (S.stage === 3) D.sum = S.acc;
+    }
+    S.entry = "0";
+    S.justEval = false;
+    highlightOp(o);
+    show();
+  }
+
+  function pressEq(){
+    if (S.op === null) return;
+    var v = parseFloat(S.entry) || 0;
+    var res;
+    if (S.op === "+") {
+      if (S.stage === 5) {
+        res = S.acc + v;               /* произведение + секретное число = магическое */
+        D.magic = String(Math.round(res));
+        S.op = null; S.acc = null; S.stage = 6; S.justEval = true;
+        S.entry = trim(res);
+        show();
+        subdisplay.textContent = "📅 " + decrypt(D.magic) + " — магия!";
+        renderSteps();
+        return;
+      }
+      res = S.acc + v;
+      D.sum = Math.round(res);
+      D.n2 = v;
+      S.stage = 3;
+    } else if (S.op === "×") {
+      res = S.acc * v;
+      D.prod = Math.round(res);
+      D.mult = v;
+      S.stage = 4;
+    } else if (S.op === "−") res = S.acc - v;
+    else if (S.op === "÷") res = v === 0 ? NaN : S.acc / v;
+    else return;
+    S.op = null; S.acc = null; S.justEval = true;
+    if (!isFinite(res)) { S.entry = "Error"; }
+    else S.entry = trim(res);
+    subdisplay.textContent = "";
+    show();
+    renderSteps();
+  }
+
+  function trim(n){
+    if (Math.abs(n) >= 1e15) return String(n);
+    return String(Math.round(n * 1e6) / 1e6);
+  }
+
+  function highlightOp(o){
+    document.querySelectorAll(".op").forEach(function(b){
+      b.classList.toggle("active", b.dataset.op === o && o !== null);
+    });
+  }
+
+  function resetAll(){
+    S = { entry:"0", acc:null, op:null, stage:1, justEval:false };
+    D = { n1:null, n2:null, sum:null, mult:null, prod:null, secret:null, magic:null };
+    subdisplay.textContent = "";
+    highlightOp(null);
+    show();
+    renderSteps();
+  }
+
+  /* ---------- обработчики ---------- */
+  document.getElementById("pad").addEventListener("click", function(e){
+    var btn = e.target.closest(".key");
+    if (!btn) return;
+    var act = btn.dataset.act;
+    if (act === "digit") {
+      var d = btn.dataset.d;
+      if (S.justEval) { S.entry = d; S.justEval = false; subdisplay.textContent = ""; }
+      else if (S.entry === "0") S.entry = d;
+      else if (S.entry.replace(/[^\d]/g, "").length < 12) S.entry += d;
+      highlightOp(null);
+      show();
+    } else if (act === "dot") {
+      if (S.justEval) { S.entry = "0,"; S.justEval = false; }
+      else if (S.entry.indexOf(",") === -1) S.entry += ",";
+      show();
+    } else if (act === "op") {
+      pressOp(btn.dataset.op);
+    } else if (act === "eq") {
+      pressEq();
+    } else if (act === "sign") {
+      if (S.entry !== "0") S.entry = S.entry.charAt(0) === "−" ? S.entry.slice(1) : "−" + S.entry;
+      show();
+    }
+  });
+
+  /* двойной тап по % — шпаргалка */
+  document.getElementById("pctKey").addEventListener("click", function(){
+    var now = Date.now();
+    if (now - lastPctTap < 450) {
+      lastPctTap = 0;
+      showSheet(true);
+    } else {
+      lastPctTap = now;
+      var v = parseFloat(S.entry.replace(",", "."));
+      if (!isNaN(v)) { S.entry = trim(v / 100).replace(".", ","); show(); }
+    }
+  });
+
+  document.getElementById("acKey").addEventListener("click", resetAll);
+  document.getElementById("closeSheet").addEventListener("click", function(){ showSheet(false); });
+
+  stepsBox.addEventListener("click", function(e){
+    var b = e.target.closest(".copy");
+    if (!b) return;
+    var txt = b.dataset.copy;
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function(){ showToast("Скопировано: " + txt); }).catch(function(){});
+  });
+
+  ["setManual","setDate","setTime","setOffset","setFmt"].forEach(function(id){
+    var el = document.getElementById(id);
+    el.addEventListener("change", function(){
+      SET.manual = document.getElementById("setManual").checked;
+      SET.date = document.getElementById("setDate").value;
+      SET.time = document.getElementById("setTime").value;
+      SET.offset = parseInt(document.getElementById("setOffset").value, 10) || 0;
+      SET.fmt = document.getElementById("setFmt").value;
+      saveSet();
+      renderSteps();
+    });
+  });
+
+  loadSet();
+  syncSetInputs();
+  renderSteps();
+  show();
+})();
+</script>
+</body>
+</html>
